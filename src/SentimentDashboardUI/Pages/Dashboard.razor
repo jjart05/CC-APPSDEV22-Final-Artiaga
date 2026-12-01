@@ -1,0 +1,118 @@
+@page "/dashboard"
+@inject FeedbackApiClient Api
+@inject AuthService Auth
+@inject ToastService Toasts
+@inject NavigationManager Nav
+
+<PageTitle>Dashboard</PageTitle>
+
+<h1>Sentiment Dashboard</h1>
+<p>Open-ended feedback is classified as positive, neutral, or negative. Admins can turn the analyzed entries into a management summary.</p>
+
+@if (!string.IsNullOrWhiteSpace(_error))
+{
+    <div class="alert alert-danger">@_error</div>
+}
+
+@if (_loading)
+{
+    <div class="loading-block">
+        <div class="spinner-border text-primary" role="status"></div>
+        <p><em>Loading dashboard stats...</em></p>
+    </div>
+}
+else if (_stats is not null)
+{
+    <div class="row g-3 mb-4">
+        <div class="col-md-2"><div class="stat-tile"><span>@_stats.TotalForms</span>Forms</div></div>
+        <div class="col-md-2"><div class="stat-tile"><span>@_stats.TotalEntries</span>Entries</div></div>
+        <div class="col-md-2"><div class="stat-tile positive"><span>@_stats.PositiveCount</span>Positive</div></div>
+        <div class="col-md-2"><div class="stat-tile neutral"><span>@_stats.NeutralCount</span>Neutral</div></div>
+        <div class="col-md-2"><div class="stat-tile negative"><span>@_stats.NegativeCount</span>Negative</div></div>
+        <div class="col-md-2"><div class="stat-tile pending"><span>@_stats.PendingCount</span>Pending</div></div>
+    </div>
+
+    @if (Auth.IsAdmin)
+    {
+        <button class="btn btn-primary mb-3" disabled="@_summarizing" @onclick="GenerateSummary">
+            @(_summarizing ? "Generating summary..." : "Generate Executive Summary (AI)")
+        </button>
+    }
+
+    @if (!string.IsNullOrWhiteSpace(_stats.ExecutiveSummary))
+    {
+        <div class="alert alert-info">
+            <strong>Executive summary</strong>
+            <p class="mb-0">@_stats.ExecutiveSummary</p>
+        </div>
+    }
+
+    <h3>Recent feedback</h3>
+    <div class="row">
+        @foreach (var entry in _stats.RecentEntries)
+        {
+            <div class="col-md-6 mb-3">
+                <FeedbackCard Entry="entry" OnOpen="OpenEntry" />
+            </div>
+        }
+    </div>
+}
+
+@code {
+    private DashboardStatsDto? _stats;
+    private bool _loading = true;
+    private bool _summarizing;
+    private string? _error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!Auth.IsAuthenticated)
+        {
+            Nav.NavigateTo("/login");
+            return;
+        }
+
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        _error = null;
+        try
+        {
+            _stats = await Api.GetDashboardStatsAsync();
+        }
+        catch (Exception ex)
+        {
+            _error = $"API unreachable: {ex.Message}";
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private void OpenEntry(int id) => Nav.NavigateTo($"/feedback/{id}");
+
+    private async Task GenerateSummary()
+    {
+        _summarizing = true;
+        try
+        {
+            var (stats, error) = await Api.GenerateExecutiveSummaryAsync();
+            if (stats is null)
+            {
+                Toasts.ShowError(error ?? "Summary failed.");
+                return;
+            }
+
+            _stats = stats;
+            Toasts.ShowSuccess("Executive summary ready.");
+        }
+        finally
+        {
+            _summarizing = false;
+        }
+    }
+}

@@ -1,0 +1,47 @@
+﻿@inherits LayoutComponentBase
+@inject AuthService Auth
+@implements IDisposable
+
+<div class="page">
+    <div class="sidebar">
+        <NavMenu />
+    </div>
+
+    <main>
+        <div class="top-row px-4">
+            <span class="brand-title">Sentiment Analysis Dashboard</span>
+            @if (Auth.IsAuthenticated)
+            {
+                <span class="ms-auto me-3">@Auth.Username · @Auth.Role</span>
+                <button class="btn btn-sm btn-outline-light" @onclick="Logout">Logout</button>
+            }
+            else
+            {
+                <a class="ms-auto" href="login">Login</a>
+            }
+        </div>
+
+        <article class="content px-4">
+            @Body
+        </article>
+    </main>
+</div>
+
+<ToastHost />
+
+@code {
+    protected override async Task OnInitializedAsync()
+    {
+        Auth.AuthStateChanged += OnAuthChanged;
+        await Auth.InitializeAsync();
+    }
+
+    private void OnAuthChanged() => InvokeAsync(StateHasChanged);
+
+    private async Task Logout()
+    {
+        await Auth.LogoutAsync();
+    }
+
+    public void Dispose() => Auth.AuthStateChanged -= OnAuthChanged;
+}

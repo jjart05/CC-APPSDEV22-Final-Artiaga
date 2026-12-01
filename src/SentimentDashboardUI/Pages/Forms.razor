@@ -1,0 +1,220 @@
+@page "/forms"
+@inject FeedbackApiClient Api
+@inject AuthService Auth
+@inject ToastService Toasts
+@inject NavigationManager Nav
+
+<PageTitle>Feedback Forms</PageTitle>
+
+<h1>Feedback Forms</h1>
+<p>Forms are loaded from the API (not hardcoded). Admins can create, edit, and delete.</p>
+
+@if (!string.IsNullOrWhiteSpace(_error))
+{
+    <div class="alert alert-danger">@_error</div>
+}
+
+@if (_loading)
+{
+    <div class="loading-block">
+        <div class="spinner-border text-primary" role="status"></div>
+        <p><em>Loading forms from API...</em></p>
+    </div>
+}
+else
+{
+    <div class="row">
+        @foreach (var form in _forms)
+        {
+            <div class="col-md-6 mb-3">
+                <div class="form-card">
+                    <h3>@form.Title</h3>
+                    <p class="text-muted">@form.Department · @(form.IsActive ? "Active" : "Inactive")</p>
+                    <p>@form.Description</p>
+                    <p><strong>@form.EntryCount</strong> responses</p>
+                    @if (Auth.IsAdmin)
+                    {
+                        <div class="d-flex gap-2">
+                            <button class="btn btn-sm btn-outline-primary" @onclick="() => BeginEdit(form)">Edit</button>
+                            <button class="btn btn-sm btn-outline-danger" @onclick="() => AskDelete(form)">Delete</button>
+                        </div>
+                    }
+                </div>
+            </div>
+        }
+    </div>
+
+    @if (Auth.IsAdmin)
+    {
+        <hr />
+        <h3>@(_editingId is null ? "Create Form" : $"Edit Form #{_editingId}")</h3>
+        <EditForm Model="_editModel" OnValidSubmit="SaveForm">
+            <DataAnnotationsValidator />
+            <div class="row g-2">
+                <div class="col-md-4">
+                    <InputText class="form-control" @bind-Value="_editModel.Title" placeholder="Title" />
+                    <ValidationMessage For="() => _editModel.Title" />
+                </div>
+                <div class="col-md-3">
+                    <InputText class="form-control" @bind-Value="_editModel.Department" placeholder="Department" />
+                    <ValidationMessage For="() => _editModel.Department" />
+                </div>
+                <div class="col-md-5">
+                    <InputText class="form-control" @bind-Value="_editModel.Description" placeholder="Description" />
+                    <ValidationMessage For="() => _editModel.Description" />
+                </div>
+            </div>
+            <div class="form-check my-2">
+                <InputCheckbox class="form-check-input" @bind-Value="_editModel.IsActive" id="activeCheck" />
+                <label class="form-check-label" for="activeCheck">Active</label>
+            </div>
+            <button class="btn btn-success" type="submit">Save</button>
+            @if (_editingId is not null)
+            {
+                <button class="btn btn-link" type="button" @onclick="ResetForm">Cancel edit</button>
+            }
+        </EditForm>
+    }
+}
+
+<ConfirmModal IsOpen="_confirmOpen"
+              Title="Delete form?"
+              Message="@_confirmMessage"
+              OnConfirm="ConfirmDelete"
+              OnCancel="CloseConfirm" />
+
+@code {
+    private List<FeedbackFormDto> _forms = new();
+    private bool _loading = true;
+    private string? _error;
+    private FeedbackFormCreateDto _editModel = new();
+    private int? _editingId;
+    private bool _confirmOpen;
+    private string _confirmMessage = string.Empty;
+    private int? _pendingDeleteId;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!Auth.IsAuthenticated)
+        {
+            Nav.NavigateTo("/login");
+            return;
+        }
+
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        _error = null;
+        try
+        {
+            _forms = await Api.GetFormsAsync();
+        }
+        catch (Exception ex)
+        {
+            _error = $"API unreachable: {ex.Message}";
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private void BeginEdit(FeedbackFormDto form)
+    {
+        _editingId = form.Id;
+        _editModel = new FeedbackFormCreateDto
+        {
+            Title = form.Title,
+            Description = form.Description,
+            Department = form.Department,
+            IsActive = form.IsActive
+        };
+    }
+
+    private void ResetForm()
+    {
+        _editingId = null;
+        _editModel = new FeedbackFormCreateDto();
+    }
+
+    private async Task SaveForm()
+    {
+        try
+        {
+            if (_editingId is null)
+            {
+                var created = await Api.CreateFormAsync(_editModel);
+                if (created is null)
+                {
+                    Toasts.ShowError("Create failed (Admin role required).");
+                    return;
+                }
+
+                Toasts.ShowSuccess("Form created.");
+            }
+            else
+            {
+                var update = new FeedbackFormUpdateDto
+                {
+                    Title = _editModel.Title,
+                    Description = _editModel.Description,
+                    Department = _editModel.Department,
+                    IsActive = _editModel.IsActive
+                };
+                var updated = await Api.UpdateFormAsync(_editingId.Value, update);
+                if (updated is null)
+                {
+                    Toasts.ShowError("Update failed.");
+                    return;
+                }
+
+                Toasts.ShowSuccess("Form updated.");
+            }
+
+            ResetForm();
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            Toasts.ShowError(ex.Message);
+        }
+    }
+
+    private void AskDelete(FeedbackFormDto form)
+    {
+        _pendingDeleteId = form.Id;
+        _confirmMessage = $"Delete '{form.Title}' and all of its feedback entries? This uses a DB transaction.";
+        _confirmOpen = true;
+    }
+
+    private async Task CloseConfirm()
+    {
+        _confirmOpen = false;
+        await InvokeAsync(StateHasChanged);
+    }
+
+    private async Task ConfirmDelete()
+    {
+        await CloseConfirm();
+        if (_pendingDeleteId is null)
+        {
+            return;
+        }
+
+        var ok = await Api.DeleteFormAsync(_pendingDeleteId.Value);
+        if (ok)
+        {
+            Toasts.ShowSuccess("Form deleted.");
+            await LoadAsync();
+        }
+        else
+        {
+            Toasts.ShowError("Delete failed.");
+        }
+
+        _pendingDeleteId = null;
+    }
+}

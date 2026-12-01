@@ -1,0 +1,193 @@
+@page "/feedback/{Id:int}"
+@inject FeedbackApiClient Api
+@inject AuthService Auth
+@inject ToastService Toasts
+@inject NavigationManager Nav
+
+<PageTitle>Feedback @Id</PageTitle>
+
+@if (_loading)
+{
+    <p><em>Loading entry...</em></p>
+}
+else if (_entry is null)
+{
+    <div class="alert alert-danger">Feedback entry not found.</div>
+}
+else
+{
+    <h1>Feedback #@_entry.Id</h1>
+    <p class="text-muted">@_entry.FormTitle · @_entry.CreatedAt.ToLocalTime()</p>
+
+    <div class="detail-panel">
+        <p><strong>Submitter:</strong> @_entry.SubmitterName</p>
+        <p><strong>Sentiment:</strong> <span class="badge bg-primary">@_entry.Sentiment</span></p>
+        <p><strong>Message:</strong></p>
+        <blockquote>@_entry.Message</blockquote>
+
+        @if (_entry.Topics.Count > 0)
+        {
+            <p><strong>Topics:</strong> @string.Join(", ", _entry.Topics)</p>
+        }
+
+        @if (!string.IsNullOrWhiteSpace(_entry.Summary))
+        {
+            <p><strong>AI summary:</strong> @_entry.Summary</p>
+        }
+
+        <h3 class="h5 mt-3">Edit feedback</h3>
+        <EditForm Model="_edit" OnValidSubmit="SaveEdit">
+            <DataAnnotationsValidator />
+            <div class="mb-2">
+                <InputText class="form-control" @bind-Value="_edit.SubmitterName" placeholder="Name" />
+                <ValidationMessage For="() => _edit.SubmitterName" />
+            </div>
+            <div class="mb-2">
+                <InputTextArea class="form-control" @bind-Value="_edit.Message" rows="3" />
+                <ValidationMessage For="() => _edit.Message" />
+            </div>
+            <button class="btn btn-success" type="submit" disabled="@_saving">
+                @(_saving ? "Saving..." : "Save and re-analyze")
+            </button>
+        </EditForm>
+
+        <div class="d-flex gap-2 flex-wrap mt-3">
+            <button class="btn btn-primary" disabled="@_analyzing" @onclick="Analyze">
+                @(_analyzing ? "Analyzing with AI..." : "Analyze with AI")
+            </button>
+            @if (Auth.IsAdmin)
+            {
+                <button class="btn btn-outline-danger" @onclick="() => _confirmOpen = true">Delete</button>
+            }
+            <button class="btn btn-outline-secondary" @onclick='() => Nav.NavigateTo("/feedback")'>Back</button>
+        </div>
+
+        @if (!string.IsNullOrWhiteSpace(_aiError))
+        {
+            <div class="alert alert-warning mt-3">@_aiError</div>
+        }
+    </div>
+}
+
+<ConfirmModal IsOpen="_confirmOpen"
+              Title="Delete feedback?"
+              Message="This cannot be undone."
+              OnConfirm="DeleteEntry"
+              OnCancel="CloseConfirm" />
+
+@code {
+    [Parameter] public int Id { get; set; }
+
+    private FeedbackEntryDto? _entry;
+    private FeedbackEntryUpdateDto _edit = new();
+    private bool _loading = true;
+    private bool _analyzing;
+    private bool _saving;
+    private bool _confirmOpen;
+    private string? _aiError;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!Auth.IsAuthenticated)
+        {
+            Nav.NavigateTo("/login");
+            return;
+        }
+
+        try
+        {
+            _entry = await Api.GetEntryAsync(Id);
+            CopyEdit();
+        }
+        catch (Exception ex)
+        {
+            _aiError = ex.Message;
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private async Task Analyze()
+    {
+        _analyzing = true;
+        _aiError = null;
+        try
+        {
+            var (entry, error) = await Api.AnalyzeAsync(Id);
+            if (entry is null)
+            {
+                _aiError = error ?? "AI analysis failed.";
+                Toasts.ShowError("AI analysis failed. Check Groq user-secrets or Ollama.");
+                return;
+            }
+
+            _entry = entry;
+            CopyEdit();
+            Toasts.ShowSuccess($"Sentiment: {entry.Sentiment}");
+        }
+        finally
+        {
+            _analyzing = false;
+        }
+    }
+
+    private void CopyEdit()
+    {
+        if (_entry is null)
+        {
+            return;
+        }
+
+        _edit = new FeedbackEntryUpdateDto
+        {
+            SubmitterName = _entry.SubmitterName,
+            Message = _entry.Message
+        };
+    }
+
+    private async Task SaveEdit()
+    {
+        _saving = true;
+        _aiError = null;
+        try
+        {
+            var updated = await Api.UpdateEntryAsync(Id, _edit);
+            if (updated is null)
+            {
+                Toasts.ShowError("Update failed.");
+                return;
+            }
+
+            _entry = updated;
+            CopyEdit();
+            Toasts.ShowSuccess($"Saved. Sentiment: {updated.Sentiment}");
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private async Task CloseConfirm()
+    {
+        _confirmOpen = false;
+        await InvokeAsync(StateHasChanged);
+    }
+
+    private async Task DeleteEntry()
+    {
+        await CloseConfirm();
+        var ok = await Api.DeleteEntryAsync(Id);
+        if (ok)
+        {
+            Toasts.ShowSuccess("Entry deleted.");
+            Nav.NavigateTo("/feedback");
+        }
+        else
+        {
+            Toasts.ShowError("Delete failed.");
+        }
+    }
+}

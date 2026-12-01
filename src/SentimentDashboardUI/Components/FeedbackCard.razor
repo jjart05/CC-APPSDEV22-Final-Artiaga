@@ -1,0 +1,36 @@
+@using SentimentDashboardUI.Models
+
+<div class="feedback-card">
+    <div class="d-flex justify-content-between align-items-start">
+        <div>
+            <h4>@Entry.SubmitterName</h4>
+            <p class="text-muted mb-1">@Entry.FormTitle</p>
+        </div>
+        <span class="badge @SentimentClass">@Entry.Sentiment</span>
+    </div>
+    <p class="message">@Entry.Message</p>
+    @if (Entry.Topics.Count > 0)
+    {
+        <div class="topics">
+            @foreach (var topic in Entry.Topics)
+            {
+                <span class="topic-chip">@topic</span>
+            }
+        </div>
+    }
+    <button class="btn btn-sm btn-primary" @onclick="() => OnOpen.InvokeAsync(Entry.Id)">Open</button>
+</div>
+
+@code {
+    [Parameter] public FeedbackEntryDto Entry { get; set; } = new();
+
+    [Parameter] public EventCallback<int> OnOpen { get; set; }
+
+    private string SentimentClass => Entry.Sentiment.ToLowerInvariant() switch
+    {
+        "positive" => "bg-success",
+        "negative" => "bg-danger",
+        "neutral" => "bg-secondary",
+        _ => "bg-warning text-dark"
+    };
+}

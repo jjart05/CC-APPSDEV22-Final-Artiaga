@@ -1,0 +1,31 @@
+@if (IsOpen)
+{
+    <div class="modal-backdrop-custom">
+        <div class="modal-panel">
+            <h4>@Title</h4>
+            <p>@Message</p>
+            <div class="d-flex gap-2 justify-content-end">
+                <button class="btn btn-outline-secondary" @onclick="Cancel">Cancel</button>
+                <button class="btn btn-danger" @onclick="Confirm">@ConfirmText</button>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter] public bool IsOpen { get; set; }
+
+    [Parameter] public string Title { get; set; } = "Confirm";
+
+    [Parameter] public string Message { get; set; } = "Are you sure?";
+
+    [Parameter] public string ConfirmText { get; set; } = "Delete";
+
+    [Parameter] public EventCallback OnConfirm { get; set; }
+
+    [Parameter] public EventCallback OnCancel { get; set; }
+
+    private async Task Confirm() => await OnConfirm.InvokeAsync();
+
+    private async Task Cancel() => await OnCancel.InvokeAsync();
+}

@@ -1,0 +1,119 @@
+@page "/feedback"
+@inject FeedbackApiClient Api
+@inject AuthService Auth
+@inject ToastService Toasts
+@inject NavigationManager Nav
+
+<PageTitle>Feedback</PageTitle>
+
+<h1>Feedback Entries</h1>
+<p>All rows come from <code>GET /api/feedback</code> via <code>FeedbackApiClient</code>.</p>
+
+@if (!string.IsNullOrWhiteSpace(_error))
+{
+    <div class="alert alert-danger">@_error</div>
+}
+
+@if (_loading)
+{
+    <div class="loading-block">
+        <div class="spinner-border text-primary" role="status"></div>
+        <p><em>Loading feedback...</em></p>
+    </div>
+}
+else
+{
+    <div class="row mb-4">
+        @foreach (var entry in _entries)
+        {
+            <div class="col-md-4 mb-3">
+                <FeedbackCard Entry="entry" OnOpen="OpenEntry" />
+            </div>
+        }
+    </div>
+
+    <hr />
+    <h3>Submit Feedback</h3>
+    <EditForm Model="_create" OnValidSubmit="Submit">
+        <DataAnnotationsValidator />
+        <div class="row g-2">
+            <div class="col-md-3">
+                <InputSelect class="form-select" @bind-Value="_create.FormId">
+                    <option value="0">Select form...</option>
+                    @foreach (var form in _activeForms)
+                    {
+                        <option value="@form.Id">@form.Title</option>
+                    }
+                </InputSelect>
+                <ValidationMessage For="() => _create.FormId" />
+            </div>
+            <div class="col-md-3">
+                <InputText class="form-control" @bind-Value="_create.SubmitterName" placeholder="Your name" />
+                <ValidationMessage For="() => _create.SubmitterName" />
+            </div>
+            <div class="col-md-5">
+                <InputTextArea class="form-control" @bind-Value="_create.Message" placeholder="Open-ended feedback (min 10 chars)" rows="2" />
+                <ValidationMessage For="() => _create.Message" />
+            </div>
+            <div class="col-md-1">
+                <button class="btn btn-success w-100" type="submit">Add</button>
+            </div>
+        </div>
+    </EditForm>
+}
+
+@code {
+    private List<FeedbackEntryDto> _entries = new();
+    private List<FeedbackFormDto> _activeForms = new();
+    private FeedbackEntryCreateDto _create = new();
+    private bool _loading = true;
+    private string? _error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!Auth.IsAuthenticated)
+        {
+            Nav.NavigateTo("/login");
+            return;
+        }
+
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        _error = null;
+        try
+        {
+            _activeForms = (await Api.GetFormsAsync()).Where(f => f.IsActive).ToList();
+            _entries = await Api.GetEntriesAsync();
+        }
+        catch (Exception ex)
+        {
+            _error = $"API unreachable: {ex.Message}";
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private void OpenEntry(int id) => Nav.NavigateTo($"/feedback/{id}");
+
+    private async Task Submit()
+    {
+        var (entry, error) = await Api.CreateEntryAsync(_create);
+        if (entry is null)
+        {
+            Toasts.ShowError(error ?? "Could not submit feedback.");
+            return;
+        }
+
+        Toasts.ShowSuccess(entry.Sentiment == "Pending"
+            ? "Feedback saved. AI analysis is pending — open the entry to retry."
+            : $"Feedback saved. Sentiment: {entry.Sentiment}.");
+        _create = new FeedbackEntryCreateDto();
+        await LoadAsync();
+    }
+}

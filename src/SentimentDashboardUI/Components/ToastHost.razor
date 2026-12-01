@@ -1,0 +1,51 @@
+@inject ToastService Toasts
+@implements IDisposable
+
+@if (_visible)
+{
+    <div class="toast-host alert alert-@_cssClass" role="alert">
+        @_message
+    </div>
+}
+
+@code {
+    private string _message = string.Empty;
+    private string _cssClass = "info";
+    private bool _visible;
+    private CancellationTokenSource? _cts;
+
+    protected override void OnInitialized()
+    {
+        Toasts.OnShow += Show;
+    }
+
+    private async void Show(string cssClass, string message)
+    {
+        _cts?.Cancel();
+        _cts = new CancellationTokenSource();
+        var token = _cts.Token;
+
+        _cssClass = cssClass;
+        _message = message;
+        _visible = true;
+        await InvokeAsync(StateHasChanged);
+
+        try
+        {
+            await Task.Delay(3200, token);
+            _visible = false;
+            await InvokeAsync(StateHasChanged);
+        }
+        catch (TaskCanceledException)
+        {
+            // replaced by a newer toast
+        }
+    }
+
+    public void Dispose()
+    {
+        Toasts.OnShow -= Show;
+        _cts?.Cancel();
+        _cts?.Dispose();
+    }
+}

@@ -1,0 +1,70 @@
+@page "/login"
+@inject AuthService Auth
+@inject NavigationManager Nav
+@inject ToastService Toasts
+
+<PageTitle>Login</PageTitle>
+
+<div class="login-wrap">
+    <h1>Sentiment Feedback Portal</h1>
+    <p class="lead">Sign in to submit feedback or manage the dashboard.</p>
+
+    <EditForm Model="_model" OnValidSubmit="HandleLogin">
+        <DataAnnotationsValidator />
+        <div class="mb-3">
+            <label class="form-label">Username</label>
+            <InputText class="form-control" @bind-Value="_model.Username" />
+            <ValidationMessage For="() => _model.Username" />
+        </div>
+        <div class="mb-3">
+            <label class="form-label">Password</label>
+            <InputText type="password" class="form-control" @bind-Value="_model.Password" />
+            <ValidationMessage For="() => _model.Password" />
+        </div>
+        @if (!string.IsNullOrWhiteSpace(_error))
+        {
+            <div class="alert alert-danger">@_error</div>
+        }
+        <button class="btn btn-primary" disabled="@_busy">
+            @(_busy ? "Signing in..." : "Sign in")
+        </button>
+    </EditForm>
+
+    <p class="mt-3 text-muted small">
+        Lab accounts — Admin: <code>admin / password123</code> · User: <code>user / password123</code>
+    </p>
+</div>
+
+@code {
+    private readonly LoginRequest _model = new();
+    private string? _error;
+    private bool _busy;
+
+    private async Task HandleLogin()
+    {
+        _busy = true;
+        _error = null;
+        try
+        {
+            var ok = await Auth.LoginAsync(_model);
+            if (!ok)
+            {
+                _error = "Invalid username or password.";
+                Toasts.ShowError(_error);
+                return;
+            }
+
+            Toasts.ShowSuccess($"Welcome, {Auth.Username} ({Auth.Role})");
+            Nav.NavigateTo(Auth.IsAdmin ? "/dashboard" : "/feedback");
+        }
+        catch (Exception ex)
+        {
+            _error = $"Cannot reach API. Is SentimentFeedbackApi running? ({ex.Message})";
+            Toasts.ShowError(_error);
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+}
