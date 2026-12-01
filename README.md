@@ -78,3 +78,7 @@ cd src/SentimentFeedbackApi
 docker build -t sentiment-feedback-api .
 docker run --rm -p 8080:8080 sentiment-feedback-api
 ```
+
+## Team contributors
+- yojielethan
+- akatsuketfromyt@gmail.com
