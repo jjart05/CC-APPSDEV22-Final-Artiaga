@@ -2,7 +2,7 @@
 
 Full-stack capstone: ASP.NET Core Web API + EF Core + JWT + Blazor WASM + free LLM (Groq / Ollama).
 
-Student: **Johnnel Artiaga** **Ethan Ulbenario** **Kent Galinato** · Repo target: `CC-APPSDEV22-Final-Artiaga`
+Student: **Johnnel Artiaga**, **Ethan Ulbenario**, **Kent Galinato** · Repo target: `CC-APPSDEV22-Final-Artiaga`
 
 ## Solution layout
 
