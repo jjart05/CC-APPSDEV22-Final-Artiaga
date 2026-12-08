@@ -12,13 +12,11 @@ public class FeedbackController : ControllerBase
 {
     private readonly IFeedbackService _service;
     private readonly ISentimentAiService _ai;
-    private readonly ILogger<FeedbackController> _logger;
 
-    public FeedbackController(IFeedbackService service, ISentimentAiService ai, ILogger<FeedbackController> logger)
+    public FeedbackController(IFeedbackService service, ISentimentAiService ai)
     {
         _service = service;
         _ai = ai;
-        _logger = logger;
     }
 
     [HttpGet]
@@ -45,8 +43,7 @@ public class FeedbackController : ControllerBase
         try
         {
             var created = await _service.CreateEntryAsync(dto);
-            var analyzed = await TryAnalyzeAsync(created);
-            return CreatedAtAction(nameof(GetById), new { id = analyzed.Id }, analyzed);
+            return CreatedAtAction(nameof(GetById), new { id = created.Id }, created);
         }
         catch (InvalidOperationException ex)
         {
@@ -68,26 +65,7 @@ public class FeedbackController : ControllerBase
             return NotFound();
         }
 
-        return Ok(await TryAnalyzeAsync(updated));
-    }
-
-    /// <summary>
-    /// Classifies the message as Positive, Neutral, or Negative and stores topics plus a short summary.
-    /// If the LLM is offline the entry stays Pending so the submit still succeeds.
-    /// </summary>
-    private async Task<FeedbackEntryDto> TryAnalyzeAsync(FeedbackEntryDto entry)
-    {
-        try
-        {
-            var analysis = await _ai.AnalyzeFeedbackAsync(entry.Message);
-            return await _service.SaveAnalysisAsync(entry.Id, analysis) ?? entry;
-        }
-        catch (Exception ex)
-        {
-            // Keep the saved feedback. The detail page can retry with Analyze.
-            _logger.LogWarning(ex, "AI analysis skipped for entry {Id}", entry.Id);
-            return entry;
-        }
+        return Ok(updated);
     }
 
     [HttpDelete("{id:int}")]
@@ -98,8 +76,9 @@ public class FeedbackController : ControllerBase
         return deleted ? NoContent() : NotFound();
     }
 
-    /// <summary>Calls the free LLM (Groq or Ollama) and persists sentiment/topics/summary.</summary>
+    /// <summary>Admin classifies the message as Positive, Neutral, or Negative.</summary>
     [HttpPost("{id:int}/analyze")]
+    [Authorize(Roles = "Admin")]
     public async Task<ActionResult<FeedbackEntryDto>> Analyze(int id)
     {
         var entry = await _service.GetEntryAsync(id);

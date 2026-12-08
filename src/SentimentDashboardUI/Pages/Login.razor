@@ -40,6 +40,14 @@
     private string? _error;
     private bool _busy;
 
+    protected override void OnInitialized()
+    {
+        if (Auth.IsAuthenticated)
+        {
+            Nav.NavigateTo(Auth.IsAdmin ? "/dashboard" : "/feedback");
+        }
+    }
+
     private async Task HandleLogin()
     {
         _busy = true;

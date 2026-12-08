@@ -55,7 +55,9 @@
                         <InputTextArea class="form-control" @bind-Value="_create.Message" placeholder="Open-ended feedback (min 10 chars)" rows="2" />
                         <ValidationMessage For="() => _create.Message" />
                     </div>
-                    <button class="btn-pill btn-pill-primary" type="submit">Save</button>
+                    <button class="btn-pill btn-pill-primary" type="submit" disabled="@_saving">
+                        @(_saving ? "Saving..." : "Save")
+                    </button>
                 </div>
             </EditForm>
         </div>
@@ -178,6 +180,7 @@
     private List<FeedbackFormDto> _activeForms = new();
     private FeedbackEntryCreateDto _create = new();
     private bool _loading = true;
+    private bool _saving;
     private bool _cardView;
     private bool _showComposer;
     private string? _error;
@@ -256,19 +259,25 @@
 
     private async Task Submit()
     {
-        var (entry, error) = await Api.CreateEntryAsync(_create);
-        if (entry is null)
+        _saving = true;
+        try
         {
-            Toasts.ShowError(error ?? "Could not submit feedback.");
-            return;
-        }
+            var (entry, error) = await Api.CreateEntryAsync(_create);
+            if (entry is null)
+            {
+                Toasts.ShowError(error ?? "Could not submit feedback.");
+                return;
+            }
 
-        Toasts.ShowSuccess(entry.Sentiment == "Pending"
-            ? "Feedback saved. AI analysis is pending — open the entry to retry."
-            : $"Feedback saved. Sentiment: {entry.Sentiment}.");
-        _create = new FeedbackEntryCreateDto();
-        _showComposer = false;
-        await LoadAsync();
+            Toasts.ShowSuccess("Feedback saved. Status is Pending until an admin analyzes it.");
+            _create = new FeedbackEntryCreateDto();
+            _showComposer = false;
+            await LoadAsync();
+        }
+        finally
+        {
+            _saving = false;
+        }
     }
 
     private static string Trim(string value, int max) =>

@@ -47,17 +47,21 @@ else
                 <ValidationMessage For="() => _edit.Message" />
             </div>
             <button class="btn btn-success" type="submit" disabled="@_saving">
-                @(_saving ? "Saving..." : "Save and re-analyze")
+                @(_saving ? "Saving..." : "Save")
             </button>
         </EditForm>
 
         <div class="d-flex gap-2 flex-wrap mt-3">
-            <button class="btn btn-primary" disabled="@_analyzing" @onclick="Analyze">
-                @(_analyzing ? "Analyzing with AI..." : "Analyze with AI")
-            </button>
             @if (Auth.IsAdmin)
             {
+                <button class="btn btn-primary" disabled="@_analyzing" @onclick="Analyze">
+                    @(_analyzing ? "Analyzing with AI..." : "Analyze with AI")
+                </button>
                 <button class="btn btn-outline-danger" @onclick="() => _confirmOpen = true">Delete</button>
+            }
+            else if (string.Equals(_entry.Sentiment, "Pending", StringComparison.OrdinalIgnoreCase))
+            {
+                <span class="text-muted">Waiting for an admin to analyze this feedback.</span>
             }
             <button class="btn btn-outline-secondary" @onclick='() => Nav.NavigateTo("/feedback")'>Back</button>
         </div>
@@ -162,7 +166,7 @@ else
 
             _entry = updated;
             CopyEdit();
-            Toasts.ShowSuccess($"Saved. Sentiment: {updated.Sentiment}");
+            Toasts.ShowSuccess("Saved. Status is Pending until an admin analyzes it.");
         }
         finally
         {
