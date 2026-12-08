@@ -33,7 +33,7 @@ builder.Services.AddDbContext<AppDbContext>(options =>
     options.UseSqlite(builder.Configuration.GetConnectionString("Default")
                       ?? "Data Source=sentimentfeedback.db"));
 
-builder.Services.AddAutoMapper(typeof(Program));
+builder.Services.AddAutoMapper(_ => { }, typeof(Program).Assembly);
 builder.Services.AddScoped<IFeedbackService, FeedbackService>();
 builder.Services.AddHttpClient<ISentimentAiService, SentimentAiService>(client =>
 {
