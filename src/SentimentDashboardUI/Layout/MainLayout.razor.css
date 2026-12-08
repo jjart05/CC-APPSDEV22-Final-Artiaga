@@ -19,6 +19,29 @@ main {
     height: 3.5rem;
     display: flex;
     align-items: center;
+    gap: 0.75rem;
+}
+
+.user-chip {
+    margin-left: auto;
+    color: #1e293b;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.logout-btn {
+    background: #0f4c81;
+    color: #fff;
+    border: 0;
+    border-radius: 999px;
+    padding: 0.4rem 1rem;
+    font-weight: 700;
+    line-height: 1.2;
+}
+
+.logout-btn:hover {
+    background: #0b3a63;
+    color: #fff;
 }
 
     .top-row ::deep a, .top-row ::deep .btn-link {

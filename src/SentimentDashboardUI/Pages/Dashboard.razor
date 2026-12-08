@@ -6,57 +6,104 @@
 
 <PageTitle>Dashboard</PageTitle>
 
-<h1>Sentiment Dashboard</h1>
-<p>Open-ended feedback is classified as positive, neutral, or negative. Admins can turn the analyzed entries into a management summary.</p>
-
-@if (!string.IsNullOrWhiteSpace(_error))
-{
-    <div class="alert alert-danger">@_error</div>
-}
-
-@if (_loading)
-{
-    <div class="loading-block">
-        <div class="spinner-border text-primary" role="status"></div>
-        <p><em>Loading dashboard stats...</em></p>
-    </div>
-}
-else if (_stats is not null)
-{
-    <div class="row g-3 mb-4">
-        <div class="col-md-2"><div class="stat-tile"><span>@_stats.TotalForms</span>Forms</div></div>
-        <div class="col-md-2"><div class="stat-tile"><span>@_stats.TotalEntries</span>Entries</div></div>
-        <div class="col-md-2"><div class="stat-tile positive"><span>@_stats.PositiveCount</span>Positive</div></div>
-        <div class="col-md-2"><div class="stat-tile neutral"><span>@_stats.NeutralCount</span>Neutral</div></div>
-        <div class="col-md-2"><div class="stat-tile negative"><span>@_stats.NegativeCount</span>Negative</div></div>
-        <div class="col-md-2"><div class="stat-tile pending"><span>@_stats.PendingCount</span>Pending</div></div>
+<section class="dir-panel">
+    <div class="dir-head">
+        <div>
+            <h1>Sentiment Dashboard</h1>
+            <p class="dir-meta">
+                @(_stats?.TotalEntries ?? 0) entries
+                · @(_stats?.PositiveCount ?? 0) Positive
+                · @(_stats?.NeutralCount ?? 0) Neutral
+                · @(_stats?.NegativeCount ?? 0) Negative
+                · @(_stats?.PendingCount ?? 0) Pending
+            </p>
+        </div>
+        <div class="dir-actions">
+            @if (Auth.IsAdmin)
+            {
+                <button class="btn-pill btn-pill-primary" disabled="@_summarizing" @onclick="GenerateSummary">
+                    @(_summarizing ? "Generating..." : "Executive Summary")
+                </button>
+            }
+            <button class="btn-pill" @onclick="LoadAsync">Refresh</button>
+        </div>
     </div>
 
-    @if (Auth.IsAdmin)
+    @if (!string.IsNullOrWhiteSpace(_error))
     {
-        <button class="btn btn-primary mb-3" disabled="@_summarizing" @onclick="GenerateSummary">
-            @(_summarizing ? "Generating summary..." : "Generate Executive Summary (AI)")
-        </button>
+        <div class="api-error-banner" role="alert">@_error</div>
     }
 
-    @if (!string.IsNullOrWhiteSpace(_stats.ExecutiveSummary))
+    @if (_loading)
     {
-        <div class="alert alert-info">
-            <strong>Executive summary</strong>
-            <p class="mb-0">@_stats.ExecutiveSummary</p>
+        <div class="metric-grid">
+            @for (var i = 0; i < 6; i++)
+            {
+                <div class="metric skeleton-card">
+                    <div class="sk sk-title"></div>
+                    <div class="sk sk-line short"></div>
+                </div>
+            }
+        </div>
+        <div class="card-grid">
+            @for (var i = 0; i < 4; i++)
+            {
+                <div class="dir-card skeleton-card">
+                    <div class="sk sk-title"></div>
+                    <div class="sk sk-line"></div>
+                    <div class="sk sk-line short"></div>
+                </div>
+            }
         </div>
     }
+    else if (_stats is not null && string.IsNullOrWhiteSpace(_error))
+    {
+        <div class="metric-grid">
+            <div class="metric"><strong>@_stats.TotalForms</strong><span>Forms</span></div>
+            <div class="metric"><strong>@_stats.TotalEntries</strong><span>Entries</span></div>
+            <div class="metric"><strong class="tone-ok">@_stats.PositiveCount</strong><span>Positive</span></div>
+            <div class="metric"><strong class="tone-neutral">@_stats.NeutralCount</strong><span>Neutral</span></div>
+            <div class="metric"><strong class="tone-bad">@_stats.NegativeCount</strong><span>Negative</span></div>
+            <div class="metric"><strong class="tone-pending">@_stats.PendingCount</strong><span>Pending</span></div>
+        </div>
 
-    <h3>Recent feedback</h3>
-    <div class="row">
-        @foreach (var entry in _stats.RecentEntries)
+        @if (!string.IsNullOrWhiteSpace(_stats.ExecutiveSummary))
         {
-            <div class="col-md-6 mb-3">
-                <FeedbackCard Entry="entry" OnOpen="OpenEntry" />
+            <div class="summary-box">
+                <h2>Executive summary</h2>
+                <p>@_stats.ExecutiveSummary</p>
             </div>
         }
-    </div>
-}
+
+        <h2 class="section-label">Recent feedback</h2>
+        <div class="card-grid">
+            @foreach (var entry in _stats.RecentEntries)
+            {
+                <article class="dir-card">
+                    <div class="card-top">
+                        <div>
+                            <h3>@entry.SubmitterName</h3>
+                            <p>@entry.FormTitle</p>
+                        </div>
+                        <span class="muted">#@entry.Id</span>
+                    </div>
+                    <p class="card-status">
+                        <span class="status-pill @StatusClass(entry.Sentiment)">@entry.Sentiment</span>
+                    </p>
+                    <p class="card-message">@Trim(entry.Message, 110)</p>
+                    <p class="muted">@entry.CreatedAt.ToLocalTime().ToString("MMM d, yyyy")</p>
+                    <div class="card-actions">
+                        <button class="link-action" @onclick="() => OpenEntry(entry.Id)">Open</button>
+                    </div>
+                </article>
+            }
+        </div>
+        @if (_stats.RecentEntries.Count == 0)
+        {
+            <p class="empty-note">No feedback yet.</p>
+        }
+    }
+</section>
 
 @code {
     private DashboardStatsDto? _stats;
@@ -83,9 +130,13 @@ else if (_stats is not null)
         {
             _stats = await Api.GetDashboardStatsAsync();
         }
-        catch (Exception ex)
+        catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.Unauthorized)
         {
-            _error = $"API unreachable: {ex.Message}";
+            _error = "API rejected this session (401). Sign out and sign in again.";
+        }
+        catch (Exception)
+        {
+            _error = "API unreachable. Check that SentimentFeedbackApi is running.";
         }
         finally
         {
@@ -115,4 +166,15 @@ else if (_stats is not null)
             _summarizing = false;
         }
     }
+
+    private static string Trim(string value, int max) =>
+        string.IsNullOrWhiteSpace(value) || value.Length <= max ? value : value[..max] + "…";
+
+    private static string StatusClass(string sentiment) => sentiment.ToLowerInvariant() switch
+    {
+        "positive" => "ok",
+        "negative" => "bad",
+        "neutral" => "neutral",
+        _ => "pending"
+    };
 }

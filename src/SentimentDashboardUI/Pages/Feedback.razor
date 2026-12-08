@@ -6,68 +6,185 @@
 
 <PageTitle>Feedback</PageTitle>
 
-<h1>Feedback Entries</h1>
-<p>All rows come from <code>GET /api/feedback</code> via <code>FeedbackApiClient</code>.</p>
-
-@if (!string.IsNullOrWhiteSpace(_error))
-{
-    <div class="alert alert-danger">@_error</div>
-}
-
-@if (_loading)
-{
-    <div class="loading-block">
-        <div class="spinner-border text-primary" role="status"></div>
-        <p><em>Loading feedback...</em></p>
+<section class="dir-panel">
+    <div class="dir-head">
+        <div>
+            <h1>Feedback Directory</h1>
+            <p class="dir-meta">
+                @_entries.Count total
+                · @Count("Positive") Positive
+                · @Count("Neutral") Neutral
+                · @Count("Negative") Negative
+                · @Count("Pending") Pending
+            </p>
+        </div>
+        <div class="dir-actions">
+            <button class="btn-pill btn-pill-primary" @onclick="ToggleComposer">Add Feedback</button>
+            <button class="btn-pill" @onclick="LoadAsync">Refresh List</button>
+            <button class="btn-pill btn-pill-danger" @onclick="SimulateApiError">Simulate API Error</button>
+        </div>
     </div>
-}
-else
-{
-    <div class="row mb-4">
-        @foreach (var entry in _entries)
+
+    @if (!string.IsNullOrWhiteSpace(_error))
+    {
+        <div class="api-error-banner" role="alert">@_error</div>
+    }
+
+    @if (_showComposer && string.IsNullOrWhiteSpace(_error))
+    {
+        <div class="composer">
+            <h2>Submit feedback</h2>
+            <EditForm Model="_create" OnValidSubmit="Submit">
+                <DataAnnotationsValidator />
+                <div class="composer-grid">
+                    <div>
+                        <InputSelect class="form-select" @bind-Value="_create.FormId">
+                            <option value="0">Select form...</option>
+                            @foreach (var form in _activeForms)
+                            {
+                                <option value="@form.Id">@form.Title</option>
+                            }
+                        </InputSelect>
+                        <ValidationMessage For="() => _create.FormId" />
+                    </div>
+                    <div>
+                        <InputText class="form-control" @bind-Value="_create.SubmitterName" placeholder="Your name" />
+                        <ValidationMessage For="() => _create.SubmitterName" />
+                    </div>
+                    <div class="composer-message">
+                        <InputTextArea class="form-control" @bind-Value="_create.Message" placeholder="Open-ended feedback (min 10 chars)" rows="2" />
+                        <ValidationMessage For="() => _create.Message" />
+                    </div>
+                    <button class="btn-pill btn-pill-primary" type="submit">Save</button>
+                </div>
+            </EditForm>
+        </div>
+    }
+
+    <div class="dir-toolbar">
+        <input class="dir-search" placeholder="Search by name or message..." @bind="_search" @bind:event="oninput" />
+        <div class="chip-row">
+            @foreach (var chip in _filters)
+            {
+                <button type="button" class="chip @(chip == _filter ? "active" : null)" @onclick="() => _filter = chip">@chip</button>
+            }
+        </div>
+        <div class="view-toggle">
+            <button type="button" class="@(_cardView ? null : "active")" @onclick="() => _cardView = false">Table</button>
+            <button type="button" class="@(_cardView ? "active" : null)" @onclick="() => _cardView = true">Card Grid</button>
+        </div>
+    </div>
+
+    @if (_loading)
+    {
+        @if (_cardView)
         {
-            <div class="col-md-4 mb-3">
-                <FeedbackCard Entry="entry" OnOpen="OpenEntry" />
+            <div class="card-grid">
+                @for (var i = 0; i < 4; i++)
+                {
+                    <div class="dir-card skeleton-card">
+                        <div class="sk sk-title"></div>
+                        <div class="sk sk-line"></div>
+                        <div class="sk sk-line short"></div>
+                    </div>
+                }
             </div>
         }
-    </div>
-
-    <hr />
-    <h3>Submit Feedback</h3>
-    <EditForm Model="_create" OnValidSubmit="Submit">
-        <DataAnnotationsValidator />
-        <div class="row g-2">
-            <div class="col-md-3">
-                <InputSelect class="form-select" @bind-Value="_create.FormId">
-                    <option value="0">Select form...</option>
-                    @foreach (var form in _activeForms)
-                    {
-                        <option value="@form.Id">@form.Title</option>
-                    }
-                </InputSelect>
-                <ValidationMessage For="() => _create.FormId" />
+        else
+        {
+            <div class="skeleton-table">
+                @for (var i = 0; i < 4; i++)
+                {
+                    <div class="sk sk-row"></div>
+                }
             </div>
-            <div class="col-md-3">
-                <InputText class="form-control" @bind-Value="_create.SubmitterName" placeholder="Your name" />
-                <ValidationMessage For="() => _create.SubmitterName" />
+        }
+    }
+    else if (string.IsNullOrWhiteSpace(_error))
+    {
+        @if (!_cardView)
+        {
+            <div class="table-wrap">
+                <table class="dir-table">
+                    <thead>
+                        <tr>
+                            <th>ID</th>
+                            <th>Feedback</th>
+                            <th>Status</th>
+                            <th>Form</th>
+                            <th>Submitted</th>
+                            <th>Action</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var entry in Visible)
+                        {
+                            <tr>
+                                <td class="muted">#@entry.Id</td>
+                                <td>
+                                    <div class="cell-name">@entry.SubmitterName</div>
+                                    <div class="cell-sub">@Trim(entry.Message, 72)</div>
+                                </td>
+                                <td><span class="status-pill @StatusClass(entry.Sentiment)">@entry.Sentiment</span></td>
+                                <td>@entry.FormTitle</td>
+                                <td class="muted">@entry.CreatedAt.ToLocalTime().ToString("MMM d, yyyy")</td>
+                                <td><button class="link-action" @onclick="() => OpenEntry(entry.Id)">Open</button></td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+                @if (!Visible.Any())
+                {
+                    <p class="empty-note">No feedback matches this filter.</p>
+                }
             </div>
-            <div class="col-md-5">
-                <InputTextArea class="form-control" @bind-Value="_create.Message" placeholder="Open-ended feedback (min 10 chars)" rows="2" />
-                <ValidationMessage For="() => _create.Message" />
+        }
+        else
+        {
+            <div class="card-grid">
+                @foreach (var entry in Visible)
+                {
+                    <article class="dir-card">
+                        <div class="card-top">
+                            <div>
+                                <h3>@entry.SubmitterName</h3>
+                                <p>@entry.FormTitle</p>
+                            </div>
+                            <span class="muted">#@entry.Id</span>
+                        </div>
+                        <p class="card-status">
+                            <span class="status-pill @StatusClass(entry.Sentiment)">@entry.Sentiment</span>
+                        </p>
+                        <p class="card-message">@Trim(entry.Message, 110)</p>
+                        <p class="muted">Submitted @entry.CreatedAt.ToLocalTime().ToString("MMM d, yyyy")</p>
+                        <div class="card-actions">
+                            <button class="link-action" @onclick="() => OpenEntry(entry.Id)">Open</button>
+                        </div>
+                    </article>
+                }
             </div>
-            <div class="col-md-1">
-                <button class="btn btn-success w-100" type="submit">Add</button>
-            </div>
-        </div>
-    </EditForm>
-}
+            @if (!Visible.Any())
+            {
+                <p class="empty-note">No feedback matches this filter.</p>
+            }
+        }
+    }
+</section>
 
 @code {
+    private static readonly string[] _filters = ["All", "Positive", "Neutral", "Negative", "Pending"];
+
     private List<FeedbackEntryDto> _entries = new();
     private List<FeedbackFormDto> _activeForms = new();
     private FeedbackEntryCreateDto _create = new();
     private bool _loading = true;
+    private bool _cardView;
+    private bool _showComposer;
     private string? _error;
+    private string _search = string.Empty;
+    private string _filter = "All";
+
+    private IEnumerable<FeedbackEntryDto> Visible => _entries.Where(Matches);
 
     protected override async Task OnInitializedAsync()
     {
@@ -80,6 +197,28 @@ else
         await LoadAsync();
     }
 
+    private int Count(string sentiment) =>
+        _entries.Count(e => e.Sentiment.Equals(sentiment, StringComparison.OrdinalIgnoreCase));
+
+    private bool Matches(FeedbackEntryDto entry)
+    {
+        var filterOk = _filter == "All"
+            || entry.Sentiment.Equals(_filter, StringComparison.OrdinalIgnoreCase);
+        if (!filterOk)
+        {
+            return false;
+        }
+
+        if (string.IsNullOrWhiteSpace(_search))
+        {
+            return true;
+        }
+
+        return entry.SubmitterName.Contains(_search, StringComparison.OrdinalIgnoreCase)
+            || entry.Message.Contains(_search, StringComparison.OrdinalIgnoreCase)
+            || entry.FormTitle.Contains(_search, StringComparison.OrdinalIgnoreCase);
+    }
+
     private async Task LoadAsync()
     {
         _loading = true;
@@ -89,15 +228,29 @@ else
             _activeForms = (await Api.GetFormsAsync()).Where(f => f.IsActive).ToList();
             _entries = await Api.GetEntriesAsync();
         }
-        catch (Exception ex)
+        catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.Unauthorized)
         {
-            _error = $"API unreachable: {ex.Message}";
+            _error = "API rejected this session (401). Sign out and sign in again.";
+            _entries = new();
+        }
+        catch (Exception)
+        {
+            _error = "API unreachable. Check that SentimentFeedbackApi is running.";
+            _entries = new();
         }
         finally
         {
             _loading = false;
         }
     }
+
+    private void SimulateApiError()
+    {
+        _loading = false;
+        _error = "API unreachable. The feedback service did not respond.";
+    }
+
+    private void ToggleComposer() => _showComposer = !_showComposer;
 
     private void OpenEntry(int id) => Nav.NavigateTo($"/feedback/{id}");
 
@@ -114,6 +267,18 @@ else
             ? "Feedback saved. AI analysis is pending — open the entry to retry."
             : $"Feedback saved. Sentiment: {entry.Sentiment}.");
         _create = new FeedbackEntryCreateDto();
+        _showComposer = false;
         await LoadAsync();
     }
+
+    private static string Trim(string value, int max) =>
+        string.IsNullOrWhiteSpace(value) || value.Length <= max ? value : value[..max] + "…";
+
+    private static string StatusClass(string sentiment) => sentiment.ToLowerInvariant() switch
+    {
+        "positive" => "ok",
+        "negative" => "bad",
+        "neutral" => "neutral",
+        _ => "pending"
+    };
 }

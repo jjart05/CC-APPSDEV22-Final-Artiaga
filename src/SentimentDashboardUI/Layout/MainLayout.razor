@@ -1,5 +1,6 @@
 ﻿@inherits LayoutComponentBase
 @inject AuthService Auth
+@inject NavigationManager Nav
 @implements IDisposable
 
 <div class="page">
@@ -12,8 +13,8 @@
             <span class="brand-title">Sentiment Analysis Dashboard</span>
             @if (Auth.IsAuthenticated)
             {
-                <span class="ms-auto me-3">@Auth.Username · @Auth.Role</span>
-                <button class="btn btn-sm btn-outline-light" @onclick="Logout">Logout</button>
+                <span class="user-chip">@Auth.Username · @Auth.Role</span>
+                <button type="button" class="logout-btn" @onclick="Logout">Logout</button>
             }
             else
             {
@@ -41,6 +42,7 @@
     private async Task Logout()
     {
         await Auth.LogoutAsync();
+        Nav.NavigateTo("/login");
     }
 
     public void Dispose() => Auth.AuthStateChanged -= OnAuthChanged;
